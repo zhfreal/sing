@@ -3,6 +3,7 @@ package socks_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/netip"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	M "github.com/metacubex/sing/common/metadata"
 	N "github.com/metacubex/sing/common/network"
 	"github.com/metacubex/sing/protocol/socks"
+	"github.com/metacubex/sing/protocol/socks/socks5"
 )
 
 type noopSocksHandler struct{}
@@ -164,5 +166,39 @@ func TestServerPacketConnReadBufferPreservesHeadroomOnSpoofedDrop(t *testing.T) 
 	b.OverCap(rearHeadroom)
 	if !bytes.Equal(b.Bytes(), []byte("legit")) {
 		t.Fatalf("unexpected payload %q", b.Bytes())
+	}
+}
+
+func TestSocks5RejectsUnsupportedAuthMethodWithoutFallingThrough(t *testing.T) {
+	au := auth.NewAuthenticator([]auth.User{{Username: "u", Password: "p"}})
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- socks.HandleConnection(context.Background(), c2, au, noopSocksHandler{}, M.Metadata{})
+	}()
+
+	// Offer only AuthTypeNotRequired (0x00) when server requires username/password.
+	if _, err := c1.Write([]byte{socks5.Version, 1, socks5.AuthTypeNotRequired}); err != nil {
+		t.Fatalf("write greeting: %v", err)
+	}
+	var rep [2]byte
+	if _, err := io.ReadFull(c1, rep[:]); err != nil {
+		t.Fatalf("read auth response: %v", err)
+	}
+	if rep[0] != socks5.Version || rep[1] != socks5.AuthTypeNoAcceptedMethods {
+		t.Fatalf("expected {5, 0xFF}, got %x", rep)
+	}
+	_ = c2.Close()
+	// Server must return error immediately instead of sending a second auth method.
+	var extra [1]byte
+	_ = c1.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if n, rErr := c1.Read(extra[:]); n > 0 {
+		t.Fatalf("server sent extra auth bytes after 0xFF: %x (err=%v)", extra[:n], rErr)
+	}
+	if err := <-errCh; err == nil {
+		t.Fatalf("expected HandleConnection error when no auth method accepted")
 	}
 }

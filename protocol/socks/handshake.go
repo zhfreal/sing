@@ -156,6 +156,7 @@ func HandleConnection0(ctx context.Context, conn net.Conn, reader *std_bufio.Rea
 			if err != nil {
 				return err
 			}
+			return E.New("socks5: no acceptable authentication methods")
 		}
 		if authenticator != nil {
 			authMethod = socks5.AuthTypeUsernamePassword

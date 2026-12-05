@@ -124,11 +124,13 @@ func HandleConnection(ctx context.Context, conn net.Conn, reader *std_bufio.Read
 			request.Header.Del("Proxy-Connection")
 			err = request.Write(serverConn)
 			if err != nil {
+				common.Close(serverConn, clientConn)
 				return E.Cause(err, "http: write upgrade request")
 			}
 			if reader.Buffered() > 0 {
 				_, err = io.CopyN(serverConn, reader, int64(reader.Buffered()))
 				if err != nil {
+					common.Close(serverConn, clientConn)
 					return err
 				}
 			}
@@ -194,6 +196,7 @@ func handleHTTPConnection(
 		cancel()
 		return E.Errors(innerErr.Load(), err, responseWith(request, http.StatusBadGateway).Write(conn))
 	}
+	defer response.Body.Close()
 
 	removeHopByHopHeaders(response.Header)
 

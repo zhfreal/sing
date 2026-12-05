@@ -127,6 +127,16 @@ func (s *Service[T]) NewContextPacket(ctx context.Context, key T, buffer *buf.Bu
 		data:        buffer,
 		destination: metadata.Destination,
 	}:
+		if common.Done(c.ctx) {
+			for {
+				select {
+				case p := <-c.data:
+					p.data.Release()
+				default:
+					return
+				}
+			}
+		}
 	case <-c.ctx.Done():
 		buffer.Release()
 	default:

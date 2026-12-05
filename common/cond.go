@@ -171,10 +171,9 @@ func Equal[S ~[]E, E comparable](s1, s2 S) bool {
 
 //go:norace
 func Dup[T any](obj T) T {
-	pointer := uintptr(unsafe.Pointer(&obj))
 	//nolint:staticcheck
 	//goland:noinspection GoVetUnsafePointer
-	return *(*T)(unsafe.Pointer(pointer))
+	return *(*T)(unsafe.Pointer(&obj))
 }
 
 func KeepAlive(obj any) {

@@ -2,6 +2,7 @@ package wininet
 
 import (
 	"os"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -55,8 +56,8 @@ type internetPerConnOption struct {
 	value    uint64
 }
 
-func internetSetOption(option uintptr, lpBuffer uintptr, dwBufferSize uintptr) error {
-	r0, _, err := syscall.SyscallN(procInternetSetOptionW.Addr(), 0, option, lpBuffer, dwBufferSize)
+func internetSetOption(option uintptr, lpBuffer unsafe.Pointer, dwBufferSize uintptr) error {
+	r0, _, err := syscall.SyscallN(procInternetSetOptionW.Addr(), 0, option, uintptr(lpBuffer), dwBufferSize)
 	if r0 != 1 {
 		return err
 	}
@@ -64,24 +65,29 @@ func internetSetOption(option uintptr, lpBuffer uintptr, dwBufferSize uintptr) e
 }
 
 func setOptions(options ...internetPerConnOption) error {
+	if len(options) == 0 {
+		return nil
+	}
 	var optionList internetPerConnOptionList
 	optionList.dwSize = uint32(unsafe.Sizeof(optionList))
 	optionList.dwOptionCount = uint32(len(options))
 	optionList.dwOptionError = 0
 	optionList.pOptions = uintptr(unsafe.Pointer(&options[0]))
-	err := internetSetOption(internetOptionPerConnectionOption, uintptr(unsafe.Pointer(&optionList)), uintptr(optionList.dwSize))
+	err := internetSetOption(internetOptionPerConnectionOption, unsafe.Pointer(&optionList), uintptr(optionList.dwSize))
+	runtime.KeepAlive(options)
+	runtime.KeepAlive(&optionList)
 	if err != nil {
 		return os.NewSyscallError("InternetSetOption(PerConnectionOption)", err)
 	}
-	err = internetSetOption(internetOptionSettingsChanged, 0, 0)
+	err = internetSetOption(internetOptionSettingsChanged, nil, 0)
 	if err != nil {
 		return os.NewSyscallError("InternetSetOption(SettingsChanged)", err)
 	}
-	err = internetSetOption(internetOptionProxySettingsChanged, 0, 0)
+	err = internetSetOption(internetOptionProxySettingsChanged, nil, 0)
 	if err != nil {
 		return os.NewSyscallError("InternetSetOption(ProxySettingsChanged)", err)
 	}
-	err = internetSetOption(internetOptionRefresh, 0, 0)
+	err = internetSetOption(internetOptionRefresh, nil, 0)
 	if err != nil {
 		return os.NewSyscallError("InternetSetOption(Refresh)", err)
 	}
@@ -99,14 +105,21 @@ func SetSystemProxy(proxy string, bypass string) error {
 	var flagsOption internetPerConnOption
 	flagsOption.dwOption = internetPerConnFlags
 	*((*uint32)(unsafe.Pointer(&flagsOption.value))) = proxyTypeProxy | proxyTypeDirect
+	proxyPtr := windows.StringToUTF16Ptr(proxy)
 	var proxyOption internetPerConnOption
 	proxyOption.dwOption = internetPerConnProxyServer
-	*((*uintptr)(unsafe.Pointer(&proxyOption.value))) = uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(proxy)))
+	*((*uintptr)(unsafe.Pointer(&proxyOption.value))) = uintptr(unsafe.Pointer(proxyPtr))
 	if bypass == "" {
-		return setOptions(flagsOption, proxyOption)
+		err := setOptions(flagsOption, proxyOption)
+		runtime.KeepAlive(proxyPtr)
+		return err
 	}
+	bypassPtr := windows.StringToUTF16Ptr(bypass)
 	var bypassOption internetPerConnOption
 	bypassOption.dwOption = internetPerConnProxyBypass
-	*((*uintptr)(unsafe.Pointer(&bypassOption.value))) = uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(bypass)))
-	return setOptions(flagsOption, proxyOption, bypassOption)
+	*((*uintptr)(unsafe.Pointer(&bypassOption.value))) = uintptr(unsafe.Pointer(bypassPtr))
+	err := setOptions(flagsOption, proxyOption, bypassOption)
+	runtime.KeepAlive(proxyPtr)
+	runtime.KeepAlive(bypassPtr)
+	return err
 }

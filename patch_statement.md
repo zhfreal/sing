@@ -2,7 +2,8 @@
 
 **Current Codebase:** `zhfreal/sing` (`dev-possible-patched`)  
 **Original Upstream Baseline:** `MetaCubeX/sing` (Branch `dev-possible`, Tag `v0.5.9`, Commit `d9dc96d1ce3ac4f2c2fe0596bdec36137f9a18b9`)  
-**Repository Location:** `./sing-mine`
+**Repository Location:** `./sing-mine`  
+**Supported Targets:** Windows (`386`, `amd64`, `arm64`), Linux (`386`, `amd64`, `arm` `GOARM=5,6,7`, `arm64`), macOS (`darwin/amd64`, `darwin/arm64`)
 
 ---
 
@@ -10,7 +11,7 @@
 
 This document describes the complete delta between `zhfreal/sing` and the upstream baseline `MetaCubeX/sing @ v0.5.9` (`d9dc96d1ce3ac4f2c2fe0596bdec36137f9a18b9`).
 
-The modifications focus on concurrency safety, resource cleanup, protocol/cryptographic hardening, bounded wire parsing, and dependency alignment (`go 1.26.0`, `github.com/stretchr/testify v1.12.1`, `golang.org/x/sys v0.50.0`).
+The modifications focus on concurrency safety, resource cleanup, protocol/cryptographic hardening, bounded wire parsing, Windows `wininet` pointer liveness, and dependency alignment (`go 1.26.0`, `github.com/stretchr/testify v1.12.1`, `golang.org/x/sys v0.50.0`).
 
 ---
 
@@ -52,6 +53,9 @@ None beyond upstream `MetaCubeX/sing @ v0.5.9`.
 * Updated `socks.HandleConnection0` to return an error immediately after sending `AuthTypeNoAcceptedMethods`, bind UDP Associate sockets to the TCP client's source IP via `bufio.NewServerPacketConnWithSource`, and omit plaintext passwords from SOCKS5 auth errors.
 * Updated `AssociatePacketConn` (`ReadFrom`, `ReadPacket`, `WaitReadPacket`) to reject non-zero SOCKS5 `FRAG` fields (`!= 0`) with `ErrInvalidPacket`, and converted `remoteAddr` to `atomic.Pointer[M.Socksaddr]`.
 
+### 8. Windows `wininet` Pointer Liveness (`common/wininet/wininet_windows.go`)
+* Passed `lpBuffer` as `unsafe.Pointer` into `internetSetOption` (converting to `uintptr` directly inside `syscall.SyscallN`), guarded empty `options` in `setOptions`, and retained `options`, `&optionList`, `proxyPtr`, and `bypassPtr` via `runtime.KeepAlive` across `InternetSetOptionW` so Go's garbage collector cannot reclaim option slices or UTF-16 buffers stored as `uintptr` before the Win32 call completes.
+
 ---
 
 ### Modified and Added Files Matrix
@@ -74,6 +78,7 @@ None beyond upstream `MetaCubeX/sing @ v0.5.9`.
 | `common/rw/varint_security_test.go` | **Added** | Testing | Regression tests for bounded `ReadVString` and 64-bit `WriteUVariant`/`UvarintLen`. |
 | `common/udpnat/service.go` | **Modified** | Bugfix | Bounded default NAT capacity (`defaultMaxNATEntries`), non-blocking dispatch, `Close()` drain, and mutex/atomic hardening. |
 | `common/udpnat/service_security_test.go` | **Added** | Testing | Regression tests for non-blocking NAT dispatch under full/evicted entries. |
+| `common/wininet/wininet_windows.go` | **Modified** | Bugfix | `unsafe.Pointer` `lpBuffer` passing, empty-options guard, and `runtime.KeepAlive` for `options`, `optionList`, and UTF-16 proxy/bypass pointers across `InternetSetOptionW`. |
 | `protocol/http/addr.go` | **Modified** | Bugfix | `SourceAddress` ignores untrusted `X-Forwarded-For`; added opt-in `SourceAddressFromForwarded`. |
 | `protocol/http/handshake.go` | **Modified** | Bugfix | `StdEncoding` Basic auth, Upgrade header stripping and pipe close on error, `response.Body.Close()`, and password redaction. |
 | `protocol/http/handshake_security_test.go` | **Added** | Testing | Regression tests for Upgrade header stripping, `XFF` handling, password redaction, and Upgrade error cleanup. |
